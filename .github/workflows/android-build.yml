@@ -1,0 +1,70 @@
+name: Android Cloud Build
+
+on:
+  workflow_dispatch:
+    inputs:
+      build_variant:
+        description: 'Android build variant to assemble'
+        required: true
+        default: 'debug'
+        type: choice
+        options:
+          - debug
+          - release
+
+jobs:
+  build:
+    name: Build Android APK
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: 'temurin'
+          java-version: '17'
+
+      - name: Set up Gradle
+        uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.11.1'
+
+      - name: Verify Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          ls -la "$ANDROID_HOME" || true
+
+      - name: Prepare Gradle Wrapper
+        run: |
+          if [ -f "./gradlew" ]; then
+            chmod +x ./gradlew
+          fi
+
+      - name: Assemble Android APK
+        run: |
+          VARIANT="${{ inputs.build_variant || 'debug' }}"
+          if [ "$VARIANT" = "release" ]; then
+            TASK="assembleRelease"
+          else
+            TASK="assembleDebug"
+          fi
+          echo "Executing Gradle task: :app:$TASK"
+          if [ -f "./gradle/wrapper/gradle-wrapper.jar" ] && [ -x "./gradlew" ]; then
+            ./gradlew ":app:$TASK" --stacktrace --no-daemon
+          else
+            gradle ":app:$TASK" --stacktrace --no-daemon
+          fi
+
+      - name: Locate Built APKs
+        run: |
+          find app/build/outputs/apk -type f -name "*.apk" -ls
+
+      - name: Upload APK Artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: android-apk-${{ inputs.build_variant || 'debug' }}-${{ github.run_number }}
+          path: app/build/outputs/apk/**/*.apk
+          if-no-files-found: error
